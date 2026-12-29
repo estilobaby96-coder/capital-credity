@@ -2,7 +2,7 @@
 
 from datetime import date
 from typing import List
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, subqueryload
 from repositories.base_repository import BaseRepository
 from models.emprestimo import Emprestimo
 
@@ -15,25 +15,31 @@ class EmprestimoRepository(BaseRepository[Emprestimo]):
         """Gera o próximo número de contrato no formato 001/2026."""
         ano_atual = date.today().year
         sufixo = f"/{ano_atual}"
-        
-        # Busca o maior número de contrato deste ano
-        ultimo = db.query(Emprestimo.numero_contrato).filter(
+
+        contratos = db.query(Emprestimo.numero_contrato).filter(
             Emprestimo.numero_contrato.like(f"%{sufixo}")
-        ).order_by(Emprestimo.numero_contrato.desc()).first()
-        
-        if ultimo and ultimo[0]:
+        ).all()
+
+        maior_seq = 0
+        for (num,) in contratos:
+            if not num:
+                continue
             try:
-                seq = int(ultimo[0].split("/")[0]) + 1
+                val = int(num.split("/")[0])
+                if val > maior_seq:
+                    maior_seq = val
             except (ValueError, IndexError):
-                seq = 1
-        else:
-            seq = 1
-        
-        return f"{seq:03d}/{ano_atual}"
+                continue
+
+        return f"{maior_seq + 1:03d}/{ano_atual}"
 
     def get_all_with_cliente(self, db: Session) -> List[Emprestimo]:
-        """Retorna todos os empréstimos fazendo eager loading do cliente associado."""
-        return db.query(Emprestimo).options(joinedload(Emprestimo.cliente)).all()
+        """Retorna todos os empréstimos fazendo eager loading do cliente e garantias."""
+        return (
+            db.query(Emprestimo)
+            .options(joinedload(Emprestimo.cliente), subqueryload(Emprestimo.garantias))
+            .all()
+        )
 
     def get_by_cliente(self, db: Session, cliente_id: int) -> List[Emprestimo]:
         """Retorna os empréstimos de um cliente específico."""

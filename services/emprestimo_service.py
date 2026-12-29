@@ -142,14 +142,19 @@ class EmprestimoService:
         emprestimo.taxa_juros = taxa_juros
         emprestimo.data_vencimento = data_vencimento
 
-        # Recalcula a parcela (se ainda estiver A VENCER)
+        # Recalcula as parcelas em aberto respeitando a modalidade do empréstimo
+        modalidade = getattr(emprestimo, "modalidade", "MENSAL") or "MENSAL"
+        simuladas = {
+            s["numero"]: s
+            for s in self.simulate_installments(valor, taxa_juros, data_vencimento, modalidade)
+        }
         for p in emprestimo.parcelas:
-            if p.status == "A VENCER":
-                juros = round(valor * (taxa_juros / 100.0), 2)
-                p.capital = valor
-                p.juros = juros
-                p.valor_atualizado = round(valor + juros, 2)
-                p.data_vencimento = data_vencimento
+            if p.status == "A VENCER" and p.numero in simuladas:
+                s = simuladas[p.numero]
+                p.capital = s["capital"]
+                p.juros = s["juros"]
+                p.valor_atualizado = s["valor_atualizado"]
+                p.data_vencimento = s["data_vencimento"]
 
         db.commit()
         db.refresh(emprestimo)

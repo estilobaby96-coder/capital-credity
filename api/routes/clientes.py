@@ -1,11 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 from typing import Optional
 from pydantic import BaseModel
 
 from database.connection import get_session
 from services.cliente_service import ClienteService, ValidationError
 from api.security import get_current_user
+from models.cliente import Cliente
 from models.emprestimo import Emprestimo
 from models.emprestimo_video import EmprestimoVideo
 
@@ -26,26 +28,38 @@ cliente_service = ClienteService()
 
 @router.get("/")
 def listar_clientes(db: Session = Depends(get_session), _user: dict = Depends(get_current_user)):
-    clientes = cliente_service.get_all(db)
+    rows = (
+        db.query(
+            Cliente.id,
+            Cliente.nome,
+            Cliente.cpf,
+            Cliente.telefone,
+            Cliente.cobrar_juros_diario,
+            Cliente.valor_juros_diario,
+            (func.coalesce(func.length(Cliente.doc_identidade), 0) > 0).label("tem_doc_identidade"),
+            (func.coalesce(func.length(Cliente.doc_endereco), 0) > 0).label("tem_doc_endereco"),
+        )
+        .order_by(Cliente.nome.asc())
+        .all()
+    )
     clientes_com_video = {
         row[0] for row in db.query(EmprestimoVideo.cliente_id).distinct().all()
     }
-    
-    result = []
-    for c in clientes:
-        result.append({
-            "id": c.id,
-            "nome": c.nome,
-            "cpf": c.cpf,
-            "telefone": c.telefone,
-            "tem_doc_identidade": bool(c.doc_identidade),
-            "tem_doc_endereco": bool(c.doc_endereco),
-            "tem_video": c.id in clientes_com_video,
-            "cobrar_juros_diario": bool(getattr(c, "cobrar_juros_diario", False)),
-            "valor_juros_diario": float(getattr(c, "valor_juros_diario", 0.0) or 0.0),
-        })
-        
-    return result
+
+    return [
+        {
+            "id": r.id,
+            "nome": r.nome,
+            "cpf": r.cpf,
+            "telefone": r.telefone,
+            "tem_doc_identidade": bool(r.tem_doc_identidade),
+            "tem_doc_endereco": bool(r.tem_doc_endereco),
+            "tem_video": r.id in clientes_com_video,
+            "cobrar_juros_diario": bool(r.cobrar_juros_diario),
+            "valor_juros_diario": float(r.valor_juros_diario or 0.0),
+        }
+        for r in rows
+    ]
 
 @router.post("/")
 def criar_cliente(cliente: ClienteCreate, db: Session = Depends(get_session), _user: dict = Depends(get_current_user)):

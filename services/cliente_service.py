@@ -65,6 +65,11 @@ class ClienteService:
             cliente_db = self.repo.get(db, cliente_id)
             if not cliente_db:
                 raise ValidationError("Cliente não encontrado.")
+            # Preserva documentos já salvos quando o formulário não envia novos arquivos
+            if not data.get("doc_identidade"):
+                data.pop("doc_identidade", None)
+            if not data.get("doc_endereco"):
+                data.pop("doc_endereco", None)
             return self.repo.update(db, cliente_db, data)
         else:
             return self.repo.create(db, data)
@@ -122,8 +127,8 @@ class ClienteService:
         for p in parcelas_pagas:
             if p.data_pagamento and p.data_pagamento.date() <= p.data_vencimento.date():
                 pagas_no_prazo += 1
-            else:
-                pagas_no_prazo += 1  # consider como no prazo se pago
+            elif not p.data_pagamento:
+                pagas_no_prazo += 1
             total_dias_atraso += getattr(p, "dias_atraso", 0) or 0
 
         taxa_pontualidade = (pagas_no_prazo / total_parcelas * 100) if total_parcelas > 0 else 100.0
