@@ -29,3 +29,4 @@ class Emprestimo(Base):
     parcelas = relationship("Parcela", back_populates="emprestimo", cascade="all, delete-orphan")
     renegociacoes = relationship("Renegociacao", back_populates="emprestimo", cascade="all, delete-orphan")
     garantias = relationship("Garantia", back_populates="emprestimo", cascade="all, delete-orphan")
+    video = relationship("EmprestimoVideo", uselist=False, back_populates="emprestimo", cascade="all, delete-orphan")

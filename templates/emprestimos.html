@@ -17,6 +17,7 @@
                 <th class="text-center">Data</th>
                 <th class="text-center">Valor Solicitado</th>
                 <th class="text-center">Valor Total</th>
+                <th class="text-center">Vídeo</th>
                 <th class="text-center">Modalidade</th>
                 <th class="text-center">Garantias</th>
                 <th class="text-center">Status</th>
@@ -58,6 +59,16 @@
                         <option value="SEMANAL">SEMANAL — 4 parcelas semanais (a cada 7 dias)</option>
                         <option value="QUINZENAL">QUINZENAL — 2 parcelas quinzenais (a cada 15 dias)</option>
                     </select>
+                </div>
+                <div class="col-span-2">
+                    <label class="block text-sm mb-1 label-text">Vídeo de Confirmação (Opcional)</label>
+                    <label for="e_video" class="flex flex-col items-center justify-center w-full h-20 border-2 border-gray-300 border-dashed rounded-lg cursor-pointer bg-gray-50 hover:bg-gray-100 dark:bg-[#2A2D35] dark:border-gray-600 dark:hover:bg-[#32363F] transition-colors">
+                        <div class="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 px-3 text-center">
+                            <i class="fa-solid fa-video text-green-500"></i>
+                            <span id="e_video_name">Clique para anexar o vídeo do cliente</span>
+                        </div>
+                        <input type="file" id="e_video" accept="video/*" class="hidden" onchange="document.getElementById('e_video_name').innerText = this.files[0] ? this.files[0].name : 'Clique para anexar o vídeo do cliente'">
+                    </label>
                 </div>
             </div>
             <div class="flex flex-col-reverse md:flex-row justify-end gap-3 mt-6">
@@ -218,6 +229,8 @@
         document.getElementById('modalEmprestimo').classList.add('hidden');
         document.getElementById('modalEmprestimo').classList.remove('flex');
         document.getElementById('formEmprestimo').reset();
+        const vName = document.getElementById('e_video_name');
+        if (vName) vName.innerText = 'Clique para anexar o vídeo do cliente';
     }
 
     function openEditModal(empId, valor, taxa, dataVenc) {
@@ -282,6 +295,11 @@
                 const tr = document.createElement('tr');
                 const dataFormatada = new Date(e.data_emprestimo).toLocaleDateString('pt-BR');
                 const isAtivo = e.status === 'ATIVO';
+                const clienteEsc = (e.cliente_nome || '-').replace(/'/g, "\\'");
+                const contratoEsc = (e.numero_contrato || '#' + e.id).replace(/'/g, "\\'");
+                const videoBtn = e.tem_video
+                    ? `<button onclick="abrirPlayerVideo(${e.id}, '${contratoEsc}', '${clienteEsc}', ${e.valor_total}, () => loadEmprestimos())" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-green-600 hover:bg-green-500 text-white font-bold shadow transition" title="Cliente gravou vídeo — Clique para assistir ou baixar"><i class="fa-solid fa-video"></i> Vídeo</button>`
+                    : `<button onclick="abrirUploadVideo(${e.id}, '${contratoEsc}', '${clienteEsc}', ${e.valor_total}, () => loadEmprestimos())" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-gray-600 hover:bg-blue-600 text-gray-200 hover:text-white transition" title="Enviar vídeo do cliente"><i class="fa-solid fa-cloud-arrow-up"></i> Enviar</button>`;
                 
                 tr.innerHTML = `
                     <td class="text-center">${e.numero_contrato}</td>
@@ -289,6 +307,7 @@
                     <td class="text-center">${dataFormatada}</td>
                     <td class="text-center">${formatter.format(e.valor_principal)}</td>
                     <td class="text-center">${formatter.format(e.valor_total)}</td>
+                    <td class="text-center">${videoBtn}</td>
                     <td class="text-center"><span class="text-xs font-bold px-2 py-1 rounded ${e.modalidade === 'SEMANAL' ? 'bg-blue-500/20 text-blue-400' : e.modalidade === 'QUINZENAL' ? 'bg-purple-500/20 text-purple-400' : 'bg-green-500/20 text-green-400'}">${e.modalidade || 'MENSAL'}</span></td>
                     <td class="text-center">
                         <button onclick="abrirGarantias(${e.id}, '${e.numero_contrato}')" class="hover:opacity-80 transition">
@@ -319,9 +338,16 @@
             data_vencimento: document.getElementById('e_data').value,
             modalidade: document.getElementById('e_modalidade').value
         };
+        const videoFile = document.getElementById('e_video').files[0];
         try {
-            await fetchAPI('/emprestimos/', { method: 'POST', body: JSON.stringify(payload) });
-            Swal.fire('Sucesso', 'Empréstimo criado com sucesso!', 'success');
+            const novoEmp = await fetchAPI('/emprestimos/', { method: 'POST', body: JSON.stringify(payload) });
+            if (videoFile && novoEmp && novoEmp.id) {
+                btn.innerText = "Enviando vídeo...";
+                await enviarArquivoVideoEmChunks(novoEmp.id, videoFile, (pct) => {
+                    btn.innerText = `Enviando vídeo (${pct}%)...`;
+                });
+            }
+            Swal.fire('Sucesso', videoFile ? 'Empréstimo e vídeo salvos com sucesso!' : 'Empréstimo criado com sucesso!', 'success');
             closeModal(); loadEmprestimos();
         } catch (error) {
             let msg = error.message || 'Erro desconhecido';

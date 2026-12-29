@@ -1,7 +1,8 @@
 import jwt
 import os
 from datetime import datetime, timedelta, timezone
-from fastapi import Depends, HTTPException, status
+from typing import Optional
+from fastapi import Depends, HTTPException, Header, Query, status
 from fastapi.security import OAuth2PasswordBearer
 
 # SECRET_KEY lida da variável de ambiente (configurada no Vercel)
@@ -45,3 +46,20 @@ def get_current_user(token: str = Depends(oauth2_scheme)):
         )
     except jwt.InvalidTokenError:
         raise credentials_exception
+
+
+def get_current_user_media(
+    token: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None),
+):
+    """Autentica via header Bearer ou query param ?token= (para tags <video>)."""
+    jwt_token = token
+    if not jwt_token and authorization and authorization.lower().startswith("bearer "):
+        jwt_token = authorization.split(" ", 1)[1].strip()
+    if not jwt_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Credenciais inválidas ou ausentes",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return get_current_user(jwt_token)

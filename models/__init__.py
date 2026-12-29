@@ -7,6 +7,7 @@ from .recebimento import Recebimento
 from .renegociacao import Renegociacao
 from .movimentacao import Movimentacao
 from .garantia import Garantia
+from .emprestimo_video import EmprestimoVideo, EmprestimoVideoChunk
 
 # Isso garante que todos os modelos sejam registrados no Base.metadata
 __all__ = [
@@ -18,5 +19,7 @@ __all__ = [
     "Recebimento",
     "Renegociacao",
     "Movimentacao",
-    "Garantia"
+    "Garantia",
+    "EmprestimoVideo",
+    "EmprestimoVideoChunk"
 ]

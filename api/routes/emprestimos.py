@@ -1,11 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Header, Query, Request, Response
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 from typing import Optional
 from datetime import date
 from pydantic import BaseModel
 from database.connection import get_session
 from services.emprestimo_service import EmprestimoService
-from api.security import get_current_user
+from api.security import get_current_user, get_current_user_media
+from models.emprestimo_video import EmprestimoVideo, EmprestimoVideoChunk
 
 class EmprestimoCreate(BaseModel):
     cliente_id: int
@@ -25,6 +27,22 @@ emprestimo_service = EmprestimoService()
 @router.get("/")
 def listar_emprestimos(db: Session = Depends(get_session), _user: dict = Depends(get_current_user)):
     emprestimos = emprestimo_service.get_all(db)
+    videos = db.query(
+        EmprestimoVideo.emprestimo_id,
+        EmprestimoVideo.filename,
+        EmprestimoVideo.total_size,
+        EmprestimoVideo.content_type,
+        EmprestimoVideo.criado_em,
+    ).all()
+    video_map = {
+        v.emprestimo_id: {
+            "filename": v.filename,
+            "total_size": v.total_size,
+            "content_type": v.content_type,
+            "criado_em": v.criado_em.isoformat() if v.criado_em else None,
+        }
+        for v in videos
+    }
     return [
         {
             "id": e.id,
@@ -38,7 +56,9 @@ def listar_emprestimos(db: Session = Depends(get_session), _user: dict = Depends
             "status": e.status,
             "modalidade": e.modalidade if hasattr(e, 'modalidade') else "MENSAL",
             "data_emprestimo": e.criado_em.isoformat() if e.criado_em else None,
-            "qtd_garantias": len(e.garantias) if e.garantias else 0
+            "qtd_garantias": len(e.garantias) if e.garantias else 0,
+            "tem_video": e.id in video_map,
+            "video_info": video_map.get(e.id),
         }
         for e in emprestimos
     ]
@@ -192,3 +212,209 @@ def remover_garantia(emprestimo_id: int, garantia_id: int, db: Session = Depends
         raise HTTPException(status_code=404, detail="Garantia não encontrada.")
     garantia_repo.delete(db, garantia_id)
     return {"ok": True, "message": "Garantia removida com sucesso."}
+
+
+# ── Vídeo de Confirmação do Empréstimo ─────────────────────────
+
+MAX_STREAM_BYTES = 1536 * 1024  # 1.5 MB por resposta (compatível com limite da Vercel)
+
+
+class VideoInitRequest(BaseModel):
+    filename: str
+    content_type: Optional[str] = "video/mp4"
+    total_size: int
+    total_chunks: int
+
+
+@router.post("/{emprestimo_id}/video/init")
+def iniciar_upload_video(
+    emprestimo_id: int,
+    dados: VideoInitRequest,
+    db: Session = Depends(get_session),
+    _user: dict = Depends(get_current_user),
+):
+    emprestimo = emprestimo_service.get_by_id(db, emprestimo_id)
+    if not emprestimo:
+        raise HTTPException(status_code=404, detail="Empréstimo não encontrado.")
+    if dados.total_size <= 0 or dados.total_chunks <= 0:
+        raise HTTPException(status_code=400, detail="Arquivo de vídeo inválido.")
+
+    existente = db.query(EmprestimoVideo).filter(EmprestimoVideo.emprestimo_id == emprestimo_id).first()
+    if existente:
+        db.delete(existente)
+        db.commit()
+
+    video = EmprestimoVideo(
+        emprestimo_id=emprestimo_id,
+        cliente_id=emprestimo.cliente_id,
+        filename=dados.filename[:255],
+        content_type=dados.content_type or "video/mp4",
+        total_size=dados.total_size,
+        total_chunks=dados.total_chunks,
+    )
+    db.add(video)
+    db.commit()
+    db.refresh(video)
+    return {"video_id": video.id}
+
+
+@router.post("/{emprestimo_id}/video/chunk")
+async def enviar_chunk_video(
+    emprestimo_id: int,
+    request: Request,
+    video_id: int = Query(...),
+    chunk_index: int = Query(...),
+    db: Session = Depends(get_session),
+    _user: dict = Depends(get_current_user),
+):
+    video = db.query(EmprestimoVideo).filter(
+        EmprestimoVideo.id == video_id,
+        EmprestimoVideo.emprestimo_id == emprestimo_id,
+    ).first()
+    if not video:
+        raise HTTPException(status_code=404, detail="Sessão de upload de vídeo não encontrada.")
+
+    raw_bytes = await request.body()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Parte do vídeo vazia.")
+
+    chunk = EmprestimoVideoChunk(
+        video_id=video.id,
+        chunk_index=chunk_index,
+        data=raw_bytes,
+    )
+    db.add(chunk)
+    db.commit()
+    return {"ok": True, "chunk_index": chunk_index}
+
+
+@router.get("/{emprestimo_id}/video/info")
+def info_video(
+    emprestimo_id: int,
+    db: Session = Depends(get_session),
+    _user: dict = Depends(get_current_user),
+):
+    video = db.query(EmprestimoVideo).filter(EmprestimoVideo.emprestimo_id == emprestimo_id).first()
+    if not video:
+        raise HTTPException(status_code=404, detail="Vídeo não encontrado.")
+    return {
+        "id": video.id,
+        "emprestimo_id": video.emprestimo_id,
+        "cliente_id": video.cliente_id,
+        "filename": video.filename,
+        "content_type": video.content_type,
+        "total_size": video.total_size,
+        "total_chunks": video.total_chunks,
+        "criado_em": video.criado_em.isoformat() if video.criado_em else None,
+    }
+
+
+@router.get("/{emprestimo_id}/video/chunk/{chunk_index}")
+def baixar_chunk_video(
+    emprestimo_id: int,
+    chunk_index: int,
+    db: Session = Depends(get_session),
+    _user: dict = Depends(get_current_user),
+):
+    video = db.query(EmprestimoVideo).filter(EmprestimoVideo.emprestimo_id == emprestimo_id).first()
+    if not video:
+        raise HTTPException(status_code=404, detail="Vídeo não encontrado.")
+    chunk = db.query(EmprestimoVideoChunk).filter(
+        EmprestimoVideoChunk.video_id == video.id,
+        EmprestimoVideoChunk.chunk_index == chunk_index,
+    ).first()
+    if not chunk:
+        raise HTTPException(status_code=404, detail="Parte do vídeo não encontrada.")
+    return Response(content=chunk.data, media_type="application/octet-stream")
+
+
+@router.get("/{emprestimo_id}/video/stream")
+def stream_video(
+    emprestimo_id: int,
+    range_header: Optional[str] = Header(None, alias="Range"),
+    db: Session = Depends(get_session),
+    _user: dict = Depends(get_current_user_media),
+):
+    video = db.query(EmprestimoVideo).filter(EmprestimoVideo.emprestimo_id == emprestimo_id).first()
+    if not video:
+        raise HTTPException(status_code=404, detail="Vídeo não encontrado.")
+
+    chunk_meta = (
+        db.query(EmprestimoVideoChunk.chunk_index, func.length(EmprestimoVideoChunk.data).label("size"))
+        .filter(EmprestimoVideoChunk.video_id == video.id)
+        .order_by(EmprestimoVideoChunk.chunk_index)
+        .all()
+    )
+    if not chunk_meta:
+        raise HTTPException(status_code=404, detail="Dados do vídeo não encontrados.")
+
+    total_size = sum(m.size for m in chunk_meta)
+    start = 0
+    end = min(total_size - 1, MAX_STREAM_BYTES - 1)
+
+    if range_header and range_header.startswith("bytes="):
+        spec = range_header.replace("bytes=", "", 1).split(",")[0].strip()
+        parts = spec.split("-")
+        if parts[0]:
+            start = int(parts[0])
+            end = int(parts[1]) if len(parts) > 1 and parts[1] else min(total_size - 1, start + MAX_STREAM_BYTES - 1)
+        elif len(parts) > 1 and parts[1]:
+            suffix = int(parts[1])
+            start = max(0, total_size - suffix)
+            end = total_size - 1
+
+    if start >= total_size or start < 0:
+        raise HTTPException(status_code=416, detail="Range inválido.")
+
+    end = min(end, total_size - 1, start + MAX_STREAM_BYTES - 1)
+
+    needed_indices = []
+    offset = 0
+    chunk_ranges = {}
+    for m in chunk_meta:
+        c_start = offset
+        c_end = offset + m.size - 1
+        if c_end >= start and c_start <= end:
+            needed_indices.append(m.chunk_index)
+            chunk_ranges[m.chunk_index] = (c_start, c_end)
+        offset += m.size
+
+    chunks = (
+        db.query(EmprestimoVideoChunk)
+        .filter(
+            EmprestimoVideoChunk.video_id == video.id,
+            EmprestimoVideoChunk.chunk_index.in_(needed_indices),
+        )
+        .order_by(EmprestimoVideoChunk.chunk_index)
+        .all()
+    )
+
+    buffer = bytearray()
+    for ch in chunks:
+        c_start, _ = chunk_ranges[ch.chunk_index]
+        slice_start = max(0, start - c_start)
+        slice_end = min(len(ch.data), end - c_start + 1)
+        buffer.extend(ch.data[slice_start:slice_end])
+
+    headers = {
+        "Content-Range": f"bytes {start}-{end}/{total_size}",
+        "Accept-Ranges": "bytes",
+        "Content-Length": str(len(buffer)),
+        "Content-Disposition": f'inline; filename="{video.filename}"',
+        "Cache-Control": "no-store",
+    }
+    return Response(content=bytes(buffer), status_code=206, media_type=video.content_type, headers=headers)
+
+
+@router.delete("/{emprestimo_id}/video")
+def remover_video(
+    emprestimo_id: int,
+    db: Session = Depends(get_session),
+    _user: dict = Depends(get_current_user),
+):
+    video = db.query(EmprestimoVideo).filter(EmprestimoVideo.emprestimo_id == emprestimo_id).first()
+    if not video:
+        raise HTTPException(status_code=404, detail="Vídeo não encontrado.")
+    db.delete(video)
+    db.commit()
+    return {"ok": True, "message": "Vídeo removido com sucesso."}

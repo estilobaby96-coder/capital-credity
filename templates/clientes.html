@@ -206,6 +206,10 @@
                 const docEndIcon = c.tem_doc_endereco
                     ? `<span title="Comprovante enviado" class="inline-flex items-center gap-1 bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300 text-xs px-2 py-0.5 rounded">✅ Endereço</span>`
                     : `<span title="Sem comprovante de endereço" class="inline-flex items-center gap-1 bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300 text-xs px-2 py-0.5 rounded">❌ Endereço</span>`;
+                const nomeEsc = (c.nome || '').replace(/'/g, "\\'");
+                const videoBadge = c.tem_video
+                    ? `<button onclick="abrirVideosCliente(${c.id}, '${nomeEsc}', () => loadClientes())" title="Cliente possui vídeo gravado — Clique para assistir ou baixar" class="inline-flex items-center gap-1 bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300 hover:opacity-80 text-xs px-2 py-0.5 rounded font-semibold transition"><i class="fa-solid fa-video"></i> Vídeo</button>`
+                    : `<button onclick="abrirVideosCliente(${c.id}, '${nomeEsc}', () => loadClientes())" title="Enviar vídeo de empréstimo deste cliente" class="inline-flex items-center gap-1 bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900 text-xs px-2 py-0.5 rounded transition"><i class="fa-solid fa-video"></i> Sem Vídeo</button>`;
 
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
@@ -214,7 +218,7 @@
                     <td class="text-center">${c.telefone}</td>
                     <td class="text-center">
                         <div class="flex justify-center gap-1 flex-wrap mb-1">
-                            ${docIdIcon}${docEndIcon}
+                            ${docIdIcon}${docEndIcon}${videoBadge}
                         </div>
                         <div class="flex justify-center gap-2 flex-wrap">
                             <button onclick="openModal(${c.id})" class="text-yellow-500 hover:text-yellow-400" title="Editar">✏️ Editar</button>

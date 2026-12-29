@@ -6,6 +6,8 @@ from pydantic import BaseModel
 from database.connection import get_session
 from services.cliente_service import ClienteService, ValidationError
 from api.security import get_current_user
+from models.emprestimo import Emprestimo
+from models.emprestimo_video import EmprestimoVideo
 
 class ClienteCreate(BaseModel):
     nome: str
@@ -23,6 +25,9 @@ cliente_service = ClienteService()
 @router.get("/")
 def listar_clientes(db: Session = Depends(get_session), _user: dict = Depends(get_current_user)):
     clientes = cliente_service.get_all(db)
+    clientes_com_video = {
+        row[0] for row in db.query(EmprestimoVideo.cliente_id).distinct().all()
+    }
     
     result = []
     for c in clientes:
@@ -32,7 +37,8 @@ def listar_clientes(db: Session = Depends(get_session), _user: dict = Depends(ge
             "cpf": c.cpf,
             "telefone": c.telefone,
             "tem_doc_identidade": bool(c.doc_identidade),
-            "tem_doc_endereco": bool(c.doc_endereco)
+            "tem_doc_endereco": bool(c.doc_endereco),
+            "tem_video": c.id in clientes_com_video
         })
         
     return result
@@ -82,3 +88,47 @@ def atualizar_cliente(cliente_id: int, cliente: ClienteCreate, db: Session = Dep
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/{cliente_id}/videos")
+def listar_videos_cliente(cliente_id: int, db: Session = Depends(get_session), _user: dict = Depends(get_current_user)):
+    """Lista os empréstimos do cliente com status de vídeo de confirmação."""
+    emprestimos = (
+        db.query(Emprestimo)
+        .filter(Emprestimo.cliente_id == cliente_id)
+        .order_by(Emprestimo.criado_em.desc())
+        .all()
+    )
+    videos = (
+        db.query(
+            EmprestimoVideo.emprestimo_id,
+            EmprestimoVideo.filename,
+            EmprestimoVideo.total_size,
+            EmprestimoVideo.content_type,
+            EmprestimoVideo.criado_em,
+        )
+        .filter(EmprestimoVideo.cliente_id == cliente_id)
+        .all()
+    )
+    video_map = {
+        v.emprestimo_id: {
+            "filename": v.filename,
+            "total_size": v.total_size,
+            "content_type": v.content_type,
+            "criado_em": v.criado_em.isoformat() if v.criado_em else None,
+        }
+        for v in videos
+    }
+    return [
+        {
+            "emprestimo_id": e.id,
+            "numero_contrato": e.numero_contrato,
+            "valor_principal": e.valor_emprestado,
+            "valor_total": e.valor_emprestado * (1 + (e.taxa_juros / 100)),
+            "status": e.status,
+            "data_emprestimo": e.criado_em.isoformat() if e.criado_em else None,
+            "tem_video": e.id in video_map,
+            "video_info": video_map.get(e.id),
+        }
+        for e in emprestimos
+    ]
