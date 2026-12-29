@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, Text, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Float, Text, DateTime, ForeignKey, Boolean
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from database.base import Base
@@ -20,6 +20,8 @@ class Emprestimo(Base):
     observacoes = Column(Text)
     status = Column(String(50), nullable=False, default="ATIVO") # ATIVO, QUITADO, RENEGOCIADO, CANCELADO
     modalidade = Column(String(50), nullable=False, default="MENSAL") # MENSAL, SEMANAL, QUINZENAL
+    cobrar_juros_diario = Column(Boolean, nullable=False, default=False, server_default="false")
+    valor_juros_diario = Column(Float, nullable=False, default=0.0, server_default="0")
     
     criado_em = Column(DateTime(timezone=True), server_default=func.now())
     atualizado_em = Column(DateTime(timezone=True), onupdate=func.now())

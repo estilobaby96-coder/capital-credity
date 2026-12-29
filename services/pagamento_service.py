@@ -45,10 +45,18 @@ class PagamentoService:
 
         valor_original = parcela.capital + parcela.juros  # Base de cálculo
 
-        # Juros após vencimento (diária) opcional por cliente
-        cliente = parcela.emprestimo.cliente if parcela.emprestimo else None
-        cobrar_diario = bool(getattr(cliente, 'cobrar_juros_diario', False)) if cliente else False
-        valor_diario = float(getattr(cliente, 'valor_juros_diario', 0.0) or 0.0) if cobrar_diario else 0.0
+        # Juros após vencimento (diária) opcional: prioriza configuração do empréstimo, com fallback para cliente
+        emp = parcela.emprestimo
+        cliente = emp.cliente if emp else None
+        if emp and getattr(emp, 'cobrar_juros_diario', False):
+            cobrar_diario = True
+            valor_diario = float(getattr(emp, 'valor_juros_diario', 0.0) or 0.0)
+        elif cliente and getattr(cliente, 'cobrar_juros_diario', False):
+            cobrar_diario = True
+            valor_diario = float(getattr(cliente, 'valor_juros_diario', 0.0) or 0.0)
+        else:
+            cobrar_diario = False
+            valor_diario = 0.0
 
         multa = 0.0
         juros_mora = round(valor_diario * dias, 2) if cobrar_diario and valor_diario > 0 else 0.0

@@ -20,6 +20,8 @@ class EmprestimoCreate(BaseModel):
     fiador: Optional[str] = ""
     observacoes: Optional[str] = ""
     modalidade: Optional[str] = "MENSAL"
+    cobrar_juros_diario: Optional[bool] = False
+    valor_juros_diario: Optional[float] = 0.0
 
 router = APIRouter(prefix="/emprestimos", tags=["Empréstimos"])
 emprestimo_service = EmprestimoService()
@@ -59,6 +61,8 @@ def listar_emprestimos(db: Session = Depends(get_session), _user: dict = Depends
             "qtd_garantias": len(e.garantias) if e.garantias else 0,
             "tem_video": e.id in video_map,
             "video_info": video_map.get(e.id),
+            "cobrar_juros_diario": bool(getattr(e, "cobrar_juros_diario", False)),
+            "valor_juros_diario": float(getattr(e, "valor_juros_diario", 0.0) or 0.0),
         }
         for e in emprestimos
     ]
@@ -77,7 +81,9 @@ def criar_emprestimo(emprestimo: EmprestimoCreate, db: Session = Depends(get_ses
             promissoria_status=emprestimo.promissoria_status,
             fiador=emprestimo.fiador,
             observacoes=emprestimo.observacoes,
-            modalidade=emprestimo.modalidade
+            modalidade=emprestimo.modalidade,
+            cobrar_juros_diario=bool(emprestimo.cobrar_juros_diario),
+            valor_juros_diario=float(emprestimo.valor_juros_diario or 0.0),
         )
         return {"id": novo.id, "numero_contrato": novo.numero_contrato, "status": novo.status}
     except ValueError as e:
@@ -110,6 +116,8 @@ class EmprestimoUpdate(BaseModel):
     valor_solicitado: float
     taxa_juros: float
     data_vencimento: date
+    cobrar_juros_diario: Optional[bool] = False
+    valor_juros_diario: Optional[float] = 0.0
 
 @router.put("/{emprestimo_id}")
 def atualizar_emprestimo(emprestimo_id: int, dados: EmprestimoUpdate, db: Session = Depends(get_session), _user: dict = Depends(get_current_user)):
@@ -119,7 +127,9 @@ def atualizar_emprestimo(emprestimo_id: int, dados: EmprestimoUpdate, db: Sessio
             emprestimo_id=emprestimo_id,
             valor=dados.valor_solicitado,
             taxa_juros=dados.taxa_juros,
-            data_vencimento=dados.data_vencimento
+            data_vencimento=dados.data_vencimento,
+            cobrar_juros_diario=bool(dados.cobrar_juros_diario),
+            valor_juros_diario=float(dados.valor_juros_diario or 0.0),
         )
         return {"id": atualizado.id, "numero_contrato": atualizado.numero_contrato, "status": atualizado.status}
     except ValueError as e:

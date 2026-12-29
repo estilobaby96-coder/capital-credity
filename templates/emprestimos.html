@@ -60,6 +60,23 @@
                         <option value="QUINZENAL">QUINZENAL — 2 parcelas quinzenais (a cada 15 dias)</option>
                     </select>
                 </div>
+                <div class="col-span-2 p-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-[#2A2D35]">
+                    <label class="block text-sm mb-2 label-text font-semibold">Juros após vencimento (Diária)</label>
+                    <div class="flex items-center gap-6">
+                        <label class="inline-flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="e_cobrar_juros_diario" value="nao" checked onchange="toggleJurosDiarioEmprestimo('e')" class="accent-green-600 w-4 h-4">
+                            <span class="text-sm font-medium">Não</span>
+                        </label>
+                        <label class="inline-flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="e_cobrar_juros_diario" value="sim" onchange="toggleJurosDiarioEmprestimo('e')" class="accent-green-600 w-4 h-4">
+                            <span class="text-sm font-medium">Sim</span>
+                        </label>
+                    </div>
+                    <div id="e_wrap_valor_juros_diario" class="hidden mt-3">
+                        <label class="block text-xs mb-1 label-text">Valor da Diária após vencimento (R$)</label>
+                        <input type="number" id="e_valor_juros_diario" step="0.01" min="0.01" class="input-field" placeholder="Ex: 10.00">
+                    </div>
+                </div>
                 <div class="col-span-2">
                     <label class="block text-sm mb-1 label-text">Vídeo de Confirmação (Opcional)</label>
                     <label for="e_video" class="flex flex-col items-center justify-center w-full h-20 border-2 border-gray-300 border-dashed rounded-lg cursor-pointer bg-gray-50 hover:bg-gray-100 dark:bg-[#2A2D35] dark:border-gray-600 dark:hover:bg-[#32363F] transition-colors">
@@ -97,6 +114,23 @@
                 <div class="col-span-2">
                     <label class="block text-sm mb-1 label-text">Data de Vencimento</label>
                     <input type="date" id="edit_data" required class="input-field">
+                </div>
+                <div class="col-span-2 p-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-[#2A2D35]">
+                    <label class="block text-sm mb-2 label-text font-semibold">Juros após vencimento (Diária)</label>
+                    <div class="flex items-center gap-6">
+                        <label class="inline-flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="edit_cobrar_juros_diario" value="nao" checked onchange="toggleJurosDiarioEmprestimo('edit')" class="accent-green-600 w-4 h-4">
+                            <span class="text-sm font-medium">Não</span>
+                        </label>
+                        <label class="inline-flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="edit_cobrar_juros_diario" value="sim" onchange="toggleJurosDiarioEmprestimo('edit')" class="accent-green-600 w-4 h-4">
+                            <span class="text-sm font-medium">Sim</span>
+                        </label>
+                    </div>
+                    <div id="edit_wrap_valor_juros_diario" class="hidden mt-3">
+                        <label class="block text-xs mb-1 label-text">Valor da Diária após vencimento (R$)</label>
+                        <input type="number" id="edit_valor_juros_diario" step="0.01" min="0.01" class="input-field" placeholder="Ex: 10.00">
+                    </div>
                 </div>
             </div>
             <div class="flex flex-col-reverse md:flex-row justify-end gap-3 mt-6">
@@ -211,16 +245,48 @@
 
     // ── Empréstimos ────────────────────────────────────────────
 
+    let clientesCacheEmprestimo = {};
+
+    function toggleJurosDiarioEmprestimo(prefix) {
+        const simRadio = document.querySelector(`input[name="${prefix}_cobrar_juros_diario"][value="sim"]`);
+        const wrap = document.getElementById(`${prefix}_wrap_valor_juros_diario`);
+        const inputValor = document.getElementById(`${prefix}_valor_juros_diario`);
+        if (simRadio && simRadio.checked) {
+            wrap.classList.remove('hidden');
+            inputValor.required = true;
+        } else {
+            wrap.classList.add('hidden');
+            inputValor.required = false;
+            inputValor.value = '';
+        }
+    }
+
     function openModal() {
         document.getElementById('modalEmprestimo').classList.remove('hidden');
         document.getElementById('modalEmprestimo').classList.add('flex');
+        const naoRadio = document.querySelector('input[name="e_cobrar_juros_diario"][value="nao"]');
+        if (naoRadio) naoRadio.checked = true;
+        toggleJurosDiarioEmprestimo('e');
+
         fetchAPI('/clientes/').then(clientes => {
             clientes.sort((a, b) => a.nome.localeCompare(b.nome));
+            clientesCacheEmprestimo = {};
             const select = document.getElementById('e_cliente');
             select.innerHTML = '<option value="">Selecione...</option>';
             clientes.forEach(c => {
+                clientesCacheEmprestimo[c.id] = c;
                 select.innerHTML += `<option value="${c.id}">${c.nome} (CPF: ${formatarCPF(c.cpf)})</option>`;
             });
+            select.onchange = () => {
+                const c = clientesCacheEmprestimo[select.value];
+                const radioVal = (c && c.cobrar_juros_diario) ? 'sim' : 'nao';
+                const r = document.querySelector(`input[name="e_cobrar_juros_diario"][value="${radioVal}"]`);
+                if (r) r.checked = true;
+                toggleJurosDiarioEmprestimo('e');
+                if (c && c.cobrar_juros_diario) {
+                    document.getElementById('e_valor_juros_diario').value = Number(c.valor_juros_diario || 0).toFixed(2);
+                }
+            };
         });
         document.getElementById('e_data').valueAsDate = new Date();
     }
@@ -229,23 +295,32 @@
         document.getElementById('modalEmprestimo').classList.add('hidden');
         document.getElementById('modalEmprestimo').classList.remove('flex');
         document.getElementById('formEmprestimo').reset();
+        toggleJurosDiarioEmprestimo('e');
         const vName = document.getElementById('e_video_name');
         if (vName) vName.innerText = 'Clique para anexar o vídeo do cliente';
     }
 
-    function openEditModal(empId, valor, taxa, dataVenc) {
+    function openEditModal(empId, valor, taxa, dataVenc, cobrarDiario = false, valorDiario = 0) {
         document.getElementById('modalEditarEmprestimo').classList.remove('hidden');
         document.getElementById('modalEditarEmprestimo').classList.add('flex');
         document.getElementById('edit_id').value = empId;
         document.getElementById('edit_valor').value = valor;
         document.getElementById('edit_taxa').value = taxa;
         document.getElementById('edit_data').value = dataVenc;
+        const radioVal = cobrarDiario ? 'sim' : 'nao';
+        const r = document.querySelector(`input[name="edit_cobrar_juros_diario"][value="${radioVal}"]`);
+        if (r) r.checked = true;
+        toggleJurosDiarioEmprestimo('edit');
+        if (cobrarDiario) {
+            document.getElementById('edit_valor_juros_diario').value = Number(valorDiario || 0).toFixed(2);
+        }
     }
 
     function closeEditModal() {
         document.getElementById('modalEditarEmprestimo').classList.add('hidden');
         document.getElementById('modalEditarEmprestimo').classList.remove('flex');
         document.getElementById('formEditarEmprestimo').reset();
+        toggleJurosDiarioEmprestimo('edit');
     }
 
     function getStatusClass(status) {
@@ -301,12 +376,16 @@
                     ? `<button onclick="abrirPlayerVideo(${e.id}, '${contratoEsc}', '${clienteEsc}', ${e.valor_total}, () => loadEmprestimos())" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-green-600 hover:bg-green-500 text-white font-bold shadow transition" title="Cliente gravou vídeo — Clique para assistir ou baixar"><i class="fa-solid fa-video"></i> Vídeo</button>`
                     : `<button onclick="abrirUploadVideo(${e.id}, '${contratoEsc}', '${clienteEsc}', ${e.valor_total}, () => loadEmprestimos())" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-gray-600 hover:bg-blue-600 text-gray-200 hover:text-white transition" title="Enviar vídeo do cliente"><i class="fa-solid fa-cloud-arrow-up"></i> Enviar</button>`;
                 
+                const diariaHtml = e.cobrar_juros_diario
+                    ? `<div class="text-[11px] text-yellow-600 dark:text-yellow-400 font-semibold mt-0.5">⏱️ Diária: ${formatter.format(e.valor_juros_diario || 0)}/dia</div>`
+                    : '';
+                
                 tr.innerHTML = `
                     <td class="text-center">${e.numero_contrato}</td>
                     <td class="text-center">${e.cliente_nome || '-'}</td>
                     <td class="text-center">${dataFormatada}</td>
                     <td class="text-center">${formatter.format(e.valor_principal)}</td>
-                    <td class="text-center">${formatter.format(e.valor_total)}</td>
+                    <td class="text-center">${formatter.format(e.valor_total)}${diariaHtml}</td>
                     <td class="text-center">${videoBtn}</td>
                     <td class="text-center"><span class="text-xs font-bold px-2 py-1 rounded ${e.modalidade === 'SEMANAL' ? 'bg-blue-500/20 text-blue-400' : e.modalidade === 'QUINZENAL' ? 'bg-purple-500/20 text-purple-400' : 'bg-green-500/20 text-green-400'}">${e.modalidade || 'MENSAL'}</span></td>
                     <td class="text-center">
@@ -317,7 +396,7 @@
                     <td class="text-center"><span class="${getStatusClass(e.status)} font-bold">${e.status}</span></td>
                     <td class="flex justify-center gap-2 flex-wrap text-center">
                         ${isAtivo ? `
-                            <button onclick="openEditModal(${e.id}, ${e.valor_principal}, ${e.taxa_juros || 0}, '${e.data_vencimento || ''}')" class="text-yellow-500 hover:text-yellow-400" title="Editar">✏️ Editar</button>
+                            <button onclick="openEditModal(${e.id}, ${e.valor_principal}, ${e.taxa_juros || 0}, '${e.data_vencimento || ''}', ${Boolean(e.cobrar_juros_diario)}, ${Number(e.valor_juros_diario || 0)})" class="text-yellow-500 hover:text-yellow-400" title="Editar">✏️ Editar</button>
                             <button onclick="cancelarContrato(${e.id}, '${e.numero_contrato}')" class="text-red-500 hover:text-red-400" title="Cancelar">❌ Cancelar</button>
                         ` : `<span class="text-gray-400 text-xs">—</span>`}
                     </td>
@@ -331,12 +410,17 @@
         e.preventDefault();
         const btn = document.getElementById('btnSalvarE');
         btn.disabled = true; btn.innerText = "Criando...";
+        const eSimRadio = document.querySelector('input[name="e_cobrar_juros_diario"][value="sim"]');
+        const cobrar_juros_diario = Boolean(eSimRadio && eSimRadio.checked);
+        const valor_juros_diario = cobrar_juros_diario ? (parseFloat(document.getElementById('e_valor_juros_diario').value) || 0) : 0;
         const payload = {
             cliente_id: parseInt(document.getElementById('e_cliente').value),
             valor_solicitado: parseFloat(document.getElementById('e_valor').value),
             taxa_juros: parseFloat(document.getElementById('e_taxa').value),
             data_vencimento: document.getElementById('e_data').value,
-            modalidade: document.getElementById('e_modalidade').value
+            modalidade: document.getElementById('e_modalidade').value,
+            cobrar_juros_diario,
+            valor_juros_diario
         };
         const videoFile = document.getElementById('e_video').files[0];
         try {
@@ -363,10 +447,15 @@
         const btn = document.getElementById('btnEditarE');
         btn.disabled = true; btn.innerText = "Salvando...";
         const empId = document.getElementById('edit_id').value;
+        const editSimRadio = document.querySelector('input[name="edit_cobrar_juros_diario"][value="sim"]');
+        const cobrar_juros_diario = Boolean(editSimRadio && editSimRadio.checked);
+        const valor_juros_diario = cobrar_juros_diario ? (parseFloat(document.getElementById('edit_valor_juros_diario').value) || 0) : 0;
         const payload = {
             valor_solicitado: parseFloat(document.getElementById('edit_valor').value),
             taxa_juros: parseFloat(document.getElementById('edit_taxa').value),
-            data_vencimento: document.getElementById('edit_data').value
+            data_vencimento: document.getElementById('edit_data').value,
+            cobrar_juros_diario,
+            valor_juros_diario
         };
         try {
             await fetchAPI(`/emprestimos/${empId}`, { method: 'PUT', body: JSON.stringify(payload) });

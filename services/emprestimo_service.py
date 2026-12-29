@@ -71,7 +71,8 @@ class EmprestimoService:
                     taxa_juros: float, data_vencimento: date, 
                     tipo_garantia: str = "SEM_GARANTIA",
                     garantia_desc: str = "", promissoria_status: str = "NAO_EXIGIDA",
-                    fiador: str = "", observacoes: str = "", modalidade: str = "MENSAL") -> Emprestimo:
+                    fiador: str = "", observacoes: str = "", modalidade: str = "MENSAL",
+                    cobrar_juros_diario: bool = False, valor_juros_diario: float = 0.0) -> Emprestimo:
         
         # ── 1. Validações de Segurança e Score ──────────────────
         from services.cliente_service import ClienteService
@@ -91,6 +92,11 @@ class EmprestimoService:
         # Gerar número do contrato sequencial (001/2026)
         numero_contrato = self.emprestimo_repo.gerar_numero_contrato(db)
 
+        cobrar_diario = bool(cobrar_juros_diario)
+        valor_diario = float(valor_juros_diario or 0.0)
+        if cobrar_diario and valor_diario < 0:
+            raise ValueError("O valor da diária após vencimento não pode ser negativo.")
+
         emprestimo_data = {
             "cliente_id": cliente_id,
             "numero_contrato": numero_contrato,
@@ -104,7 +110,9 @@ class EmprestimoService:
             "fiador": fiador,
             "observacoes": observacoes,
             "status": "ATIVO",
-            "modalidade": modalidade
+            "modalidade": modalidade,
+            "cobrar_juros_diario": cobrar_diario,
+            "valor_juros_diario": round(valor_diario, 2) if cobrar_diario else 0.0
         }
 
         emprestimo = self.emprestimo_repo.create(db, emprestimo_data)
@@ -129,18 +137,26 @@ class EmprestimoService:
     def get_by_id(self, db: Session, emprestimo_id: int) -> Emprestimo:
         return db.query(Emprestimo).filter(Emprestimo.id == emprestimo_id).first()
 
-    def update_loan(self, db: Session, emprestimo_id: int, valor: float, taxa_juros: float, data_vencimento: date) -> Emprestimo:
-        """Atualiza valor, taxa de juros e data de vencimento de um empréstimo e recalcula a parcela."""
+    def update_loan(self, db: Session, emprestimo_id: int, valor: float, taxa_juros: float, data_vencimento: date,
+                    cobrar_juros_diario: bool = False, valor_juros_diario: float = 0.0) -> Emprestimo:
+        """Atualiza valor, taxa de juros, data de vencimento e diária de um empréstimo e recalcula a parcela."""
         emprestimo = self.get_by_id(db, emprestimo_id)
         if not emprestimo:
             raise ValueError("Empréstimo não encontrado.")
         if emprestimo.status not in ("ATIVO",):
             raise ValueError(f"Não é possível editar um empréstimo com status '{emprestimo.status}'.")
 
+        cobrar_diario = bool(cobrar_juros_diario)
+        valor_diario = float(valor_juros_diario or 0.0)
+        if cobrar_diario and valor_diario < 0:
+            raise ValueError("O valor da diária após vencimento não pode ser negativo.")
+
         emprestimo.valor_emprestado = valor
         emprestimo.valor_liberado = valor
         emprestimo.taxa_juros = taxa_juros
         emprestimo.data_vencimento = data_vencimento
+        emprestimo.cobrar_juros_diario = cobrar_diario
+        emprestimo.valor_juros_diario = round(valor_diario, 2) if cobrar_diario else 0.0
 
         # Recalcula as parcelas em aberto respeitando a modalidade do empréstimo
         modalidade = getattr(emprestimo, "modalidade", "MENSAL") or "MENSAL"
