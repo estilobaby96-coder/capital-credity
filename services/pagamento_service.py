@@ -4,6 +4,7 @@ from datetime import date
 from dateutil.relativedelta import relativedelta
 from typing import List
 from sqlalchemy.orm import Session, joinedload
+from models.emprestimo import Emprestimo
 from models.parcela import Parcela
 from repositories.parcela_repository import ParcelaRepository
 from repositories.recebimento_repository import RecebimentoRepository
@@ -44,13 +45,19 @@ class PagamentoService:
 
         valor_original = parcela.capital + parcela.juros  # Base de cálculo
 
-        # Nova regra: Multa de R$ 1,00 por dia de atraso + Juros de 2% fixo
-        multa = round(self.MULTA_DIARIA * dias, 2)
-        juros_mora = round(valor_original * self.JUROS_ATRASO_PERC, 2)
+        # Juros após vencimento (diária) opcional por cliente
+        cliente = parcela.emprestimo.cliente if parcela.emprestimo else None
+        cobrar_diario = bool(getattr(cliente, 'cobrar_juros_diario', False)) if cliente else False
+        valor_diario = float(getattr(cliente, 'valor_juros_diario', 0.0) or 0.0) if cobrar_diario else 0.0
+
+        multa = 0.0
+        juros_mora = round(valor_diario * dias, 2) if cobrar_diario and valor_diario > 0 else 0.0
         novo_valor = round(valor_original + multa + juros_mora, 2)
 
-        if (getattr(parcela, 'dias_atraso', 0) != dias or 
-            getattr(parcela, 'valor_atualizado', 0.0) != novo_valor or 
+        if (getattr(parcela, 'dias_atraso', 0) != dias or
+            getattr(parcela, 'multa', 0.0) != multa or
+            getattr(parcela, 'juros_mora', 0.0) != juros_mora or
+            getattr(parcela, 'valor_atualizado', 0.0) != novo_valor or
             parcela.status != "ATRASADA"):
             
             self.parcela_repo.update_no_commit(parcela, {
@@ -66,7 +73,9 @@ class PagamentoService:
         Recalcula os atrasos de todas as parcelas pendentes (A VENCER ou ATRASADA).
         Isso garante que os dashboards e listas mostrem os valores reais do dia.
         """
-        parcelas_pendentes = db.query(Parcela).filter(
+        parcelas_pendentes = db.query(Parcela).options(
+            joinedload(Parcela.emprestimo).joinedload(Emprestimo.cliente)
+        ).filter(
             Parcela.status.in_(["A VENCER", "ATRASADA"])
         ).all()
         
@@ -83,7 +92,7 @@ class PagamentoService:
         for emp in emprestimos:
             if emp.status == "ATIVO":
                 parcelas = db.query(Parcela).options(
-                    joinedload(Parcela.emprestimo)
+                    joinedload(Parcela.emprestimo).joinedload(Emprestimo.cliente)
                 ).filter(Parcela.emprestimo_id == emp.id).all()
                 for p in parcelas:
                     if p.status in ("PENDENTE", "A VENCER", "ATRASADA"):

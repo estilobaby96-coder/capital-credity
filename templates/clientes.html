@@ -53,6 +53,23 @@
                     <label class="block text-sm mb-1 label-text">Endereço Completo</label>
                     <input type="text" id="c_endereco" class="input-field" oninput="this.value=this.value.toUpperCase()">
                 </div>
+                <div class="col-span-2 p-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-[#2A2D35]">
+                    <label class="block text-sm mb-2 label-text font-semibold">Juros após vencimento (Diária)</label>
+                    <div class="flex items-center gap-6">
+                        <label class="inline-flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="c_cobrar_juros_diario" value="nao" checked onchange="toggleJurosDiario()" class="accent-green-600 w-4 h-4">
+                            <span class="text-sm font-medium">Não</span>
+                        </label>
+                        <label class="inline-flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="c_cobrar_juros_diario" value="sim" onchange="toggleJurosDiario()" class="accent-green-600 w-4 h-4">
+                            <span class="text-sm font-medium">Sim</span>
+                        </label>
+                    </div>
+                    <div id="wrap_valor_juros_diario" class="hidden mt-3">
+                        <label class="block text-xs mb-1 label-text">Valor da Diária após vencimento (R$)</label>
+                        <input type="number" id="c_valor_juros_diario" step="0.01" min="0.01" class="input-field" placeholder="Ex: 10.00">
+                    </div>
+                </div>
                 <div class="col-span-2">
                     <label class="block text-sm mb-1 label-text font-semibold">Doc. Identidade (RG/CPF)</label>
                     <div class="flex items-center justify-center w-full">
@@ -113,6 +130,20 @@
         el.value = v;
     }
 
+    function toggleJurosDiario() {
+        const simRadio = document.querySelector('input[name="c_cobrar_juros_diario"][value="sim"]');
+        const wrap = document.getElementById('wrap_valor_juros_diario');
+        const inputValor = document.getElementById('c_valor_juros_diario');
+        if (simRadio && simRadio.checked) {
+            wrap.classList.remove('hidden');
+            inputValor.required = true;
+        } else {
+            wrap.classList.add('hidden');
+            inputValor.required = false;
+            inputValor.value = '';
+        }
+    }
+
     function openModal(clienteId = null) {
         document.getElementById('modalCliente').classList.remove('hidden');
         document.getElementById('modalCliente').classList.add('flex');
@@ -124,6 +155,9 @@
             document.getElementById('modalTitulo').innerText = 'Novo Cliente';
             document.getElementById('btnSalvar').innerText = 'Salvar Cliente';
             document.getElementById('c_id').value = '';
+            const naoRadio = document.querySelector('input[name="c_cobrar_juros_diario"][value="nao"]');
+            if (naoRadio) naoRadio.checked = true;
+            toggleJurosDiario();
         }
     }
 
@@ -139,6 +173,13 @@
             document.getElementById('c_email').value = c.email || '';
             document.getElementById('c_cep').value = c.cep || '';
             document.getElementById('c_endereco').value = c.endereco || '';
+            const radioVal = c.cobrar_juros_diario ? 'sim' : 'nao';
+            const radio = document.querySelector(`input[name="c_cobrar_juros_diario"][value="${radioVal}"]`);
+            if (radio) radio.checked = true;
+            toggleJurosDiario();
+            if (c.cobrar_juros_diario) {
+                document.getElementById('c_valor_juros_diario').value = (c.valor_juros_diario || 0).toFixed(2);
+            }
         } catch(e) {
             Swal.fire('Erro', 'Não foi possível carregar os dados do cliente.', 'error');
         }
@@ -149,6 +190,7 @@
         document.getElementById('modalCliente').classList.remove('flex');
         document.getElementById('formCliente').reset();
         document.getElementById('c_id').value = '';
+        toggleJurosDiario();
     }
 
     function getBase64(file) {
@@ -210,6 +252,9 @@
                 const videoBadge = c.tem_video
                     ? `<button onclick="abrirVideosCliente(${c.id}, '${nomeEsc}', () => loadClientes())" title="Cliente possui vídeo gravado — Clique para assistir ou baixar" class="inline-flex items-center gap-1 bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300 hover:opacity-80 text-xs px-2 py-0.5 rounded font-semibold transition"><i class="fa-solid fa-video"></i> Vídeo</button>`
                     : `<button onclick="abrirVideosCliente(${c.id}, '${nomeEsc}', () => loadClientes())" title="Enviar vídeo de empréstimo deste cliente" class="inline-flex items-center gap-1 bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900 text-xs px-2 py-0.5 rounded transition"><i class="fa-solid fa-video"></i> Sem Vídeo</button>`;
+                const diariaBadge = c.cobrar_juros_diario
+                    ? `<span title="Juros após vencimento (diária)" class="inline-flex items-center gap-1 bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300 text-xs px-2 py-0.5 rounded font-semibold">⏱️ Diária: R$ ${Number(c.valor_juros_diario || 0).toFixed(2).replace('.', ',')}/dia</span>`
+                    : '';
 
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
@@ -218,7 +263,7 @@
                     <td class="text-center">${c.telefone}</td>
                     <td class="text-center">
                         <div class="flex justify-center gap-1 flex-wrap mb-1">
-                            ${docIdIcon}${docEndIcon}${videoBadge}
+                            ${docIdIcon}${docEndIcon}${videoBadge}${diariaBadge}
                         </div>
                         <div class="flex justify-center gap-2 flex-wrap">
                             <button onclick="openModal(${c.id})" class="text-yellow-500 hover:text-yellow-400" title="Editar">✏️ Editar</button>
@@ -239,6 +284,9 @@
         const isEditing = clienteId !== '';
         const doc_identidade = await getBase64(document.getElementById('c_doc_identidade').files[0]);
         const doc_endereco = await getBase64(document.getElementById('c_doc_endereco').files[0]);
+        const simRadio = document.querySelector('input[name="c_cobrar_juros_diario"][value="sim"]');
+        const cobrar_juros_diario = Boolean(simRadio && simRadio.checked);
+        const valor_juros_diario = cobrar_juros_diario ? (parseFloat(document.getElementById('c_valor_juros_diario').value) || 0) : 0;
         const payload = {
             nome: document.getElementById('c_nome').value,
             cpf: document.getElementById('c_cpf').value.replace(/\D/g, ''),
@@ -246,7 +294,9 @@
             email: document.getElementById('c_email').value,
             cep: document.getElementById('c_cep').value,
             endereco: document.getElementById('c_endereco').value,
-            doc_identidade, doc_endereco
+            doc_identidade, doc_endereco,
+            cobrar_juros_diario,
+            valor_juros_diario
         };
         try {
             if (isEditing) {

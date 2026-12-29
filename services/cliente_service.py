@@ -52,6 +52,14 @@ class ClienteService:
             if cliente_id is None or cliente_existente.id != cliente_id:
                 raise ValidationError(f"Já existe um cliente cadastrado com o CPF {cpf_limpo}.")
 
+        # 3.1 Normalizar juros diário após vencimento
+        cobrar_diario = bool(data.get("cobrar_juros_diario", False))
+        valor_diario = float(data.get("valor_juros_diario") or 0.0)
+        if cobrar_diario and valor_diario < 0:
+            raise ValidationError("O valor da diária após vencimento não pode ser negativo.")
+        data["cobrar_juros_diario"] = cobrar_diario
+        data["valor_juros_diario"] = round(valor_diario, 2) if cobrar_diario else 0.0
+
         # 4. Salvar
         if cliente_id:
             cliente_db = self.repo.get(db, cliente_id)

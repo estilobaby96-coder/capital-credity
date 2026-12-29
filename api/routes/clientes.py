@@ -18,6 +18,8 @@ class ClienteCreate(BaseModel):
     endereco: Optional[str] = ""
     doc_identidade: Optional[str] = ""
     doc_endereco: Optional[str] = ""
+    cobrar_juros_diario: Optional[bool] = False
+    valor_juros_diario: Optional[float] = 0.0
 
 router = APIRouter(prefix="/clientes", tags=["Clientes"])
 cliente_service = ClienteService()
@@ -38,7 +40,9 @@ def listar_clientes(db: Session = Depends(get_session), _user: dict = Depends(ge
             "telefone": c.telefone,
             "tem_doc_identidade": bool(c.doc_identidade),
             "tem_doc_endereco": bool(c.doc_endereco),
-            "tem_video": c.id in clientes_com_video
+            "tem_video": c.id in clientes_com_video,
+            "cobrar_juros_diario": bool(getattr(c, "cobrar_juros_diario", False)),
+            "valor_juros_diario": float(getattr(c, "valor_juros_diario", 0.0) or 0.0),
         })
         
     return result
@@ -76,7 +80,9 @@ def obter_cliente(cliente_id: int, db: Session = Depends(get_session), _user: di
         "endereco": cliente.endereco,
         "cidade": cliente.cidade,
         "doc_identidade": cliente.doc_identidade,
-        "doc_endereco": cliente.doc_endereco
+        "doc_endereco": cliente.doc_endereco,
+        "cobrar_juros_diario": bool(getattr(cliente, "cobrar_juros_diario", False)),
+        "valor_juros_diario": float(getattr(cliente, "valor_juros_diario", 0.0) or 0.0),
     }
 
 @router.put("/{cliente_id}")
